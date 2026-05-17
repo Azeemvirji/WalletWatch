@@ -5,9 +5,8 @@
 ---
 
 ## 🚀 Live Demo
-The application is hosted on Azure. You can view it here:  
-👉 **[Live Demo](https://financialhelper.azurewebsites.net/)**  
-*(Note: As it is on a free plan, it may take a few seconds to wake up.)*
+The application is hosted on MonsterASP. You can view it here:  
+👉 **[Live Demo](http://walletwatch.runasp.net/)**  
 
 ### 🔑 Test Credentials
 Explore the app without creating an account:
