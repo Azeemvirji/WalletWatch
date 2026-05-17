@@ -13,7 +13,6 @@ namespace ExpenseTracker.ViewModels
         public int CategoryId { get; set; }
 
         [Required(ErrorMessage = "Amount is required")]
-        [Range(0.01, double.MaxValue, ErrorMessage = "Amount must be greater than 0")]
         public float Amount { get; set; }
 
         [MaxLength(75, ErrorMessage = "Note cannot exceed 75 characters")]
