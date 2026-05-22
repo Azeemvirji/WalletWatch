@@ -66,4 +66,4 @@ Explore the app without creating an account:
 This project is open-source. Feel free to use and modify it for your own needs.
 
 ## ✉️ Contact
-Have questions or feedback? Visit the [Privacy Page](https://financialhelper.azurewebsites.net/Home/Privacy) on the live site to fill out a contact form.
+Have questions or feedback? Visit the [Privacy Page](http://walletwatch.runasp.net/Home/Privacy) on the live site to fill out a contact form.

@@ -2,6 +2,7 @@ using ExpenseTracker.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Data.Common;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,6 +26,14 @@ builder.Services.Configure<SyncfusionSettings>(builder.Configuration.GetSection(
 var syncfusionSettings = builder.Configuration.GetSection("Syncfusion").Get<SyncfusionSettings>();
 Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(syncfusionSettings?.LicenseKey);
 
+// Configure Forwarded Headers for reverse proxies like MonsterASP
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -40,6 +49,7 @@ else
     app.UseHsts();
 }
 
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
