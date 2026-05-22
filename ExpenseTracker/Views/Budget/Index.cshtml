@@ -18,6 +18,13 @@
         </ejs-datepicker>
     </div>
     <div class="col-md-6 text-end">
+        <form asp-action="CopyPreviousMonth" method="post" class="d-inline me-2">
+            <input type="hidden" name="month" value="@Model.Month" />
+            <input type="hidden" name="year" value="@Model.Year" />
+            <button type="submit" class="btn btn-outline-info">
+                <i class="fa-solid fa-copy me-2"></i>Copy from Previous Month
+            </button>
+        </form>
         <form asp-action="UseDefaults" method="post" class="d-inline">
             <input type="hidden" name="month" value="@Model.Month" />
             <input type="hidden" name="year" value="@Model.Year" />
@@ -44,14 +51,16 @@
     <div class="col-md-4">
         <div class="widget p-4 text-center">
             <h6 class="text-muted mb-2">Total Allocated</h6>
-            <h3 class="fw-bold text-primary mt-2" id="summaryAllocated">@Model.TotalAllocated</h3>
+            <h3 class="fw-bold text-primary mt-2" id="summaryAllocated">
+                @Model.AllocatedPercentage.ToString("0.##")% (@Model.TotalAllocated)
+            </h3>
         </div>
     </div>
     <div class="col-md-4">
         <div class="widget p-4 text-center">
             <h6 class="text-muted mb-2">Unallocated Balance</h6>
-            <h3 class="fw-bold mt-2 @(Model.Unallocated.StartsWith("-") ? "text-danger" : "text-info")" id="summaryUnallocated">
-                @Model.Unallocated
+            <h3 class="fw-bold mt-2 @(Model.UnallocatedPercentage < 0 ? "text-danger" : "text-info")" id="summaryUnallocated">
+                @Model.UnallocatedPercentage.ToString("0.##")% (@Model.Unallocated)
             </h3>
         </div>
     </div>
@@ -63,13 +72,17 @@
             <ejs-grid id="budgetGrid" dataSource="@Model.CategoryBudgets" 
                       allowPaging="false" 
                       gridLines="None"
-                      actionComplete="onActionComplete">
+                      recordClick="onRecordClick"
+                      actionComplete="onActionComplete"
+                      queryCellInfo="onQueryCellInfo">
                 <e-grid-editSettings allowEditing="true" mode="Normal" showConfirmDialog="false"></e-grid-editSettings>
                 <e-grid-columns>
                     <e-grid-column field="CategoryId" isPrimaryKey="true" visible="false"></e-grid-column>
-                    <e-grid-column headerText="Category" field="CategoryTitle" allowEditing="false" width="200" template="#categoryTemplate"></e-grid-column>
-                    <e-grid-column headerText="Target Percentage (%)" field="TargetPercentage" format="n2" editType="numericEdit" textAlign="Right"></e-grid-column>
-                    <e-grid-column headerText="Calculated Limit" field="CalculatedAmount" format="c2" allowEditing="false" textAlign="Right" customAttributes="@(new { @class = "fw-bold" })"></e-grid-column>
+                    <e-grid-column headerText="Category" field="CategoryTitle" allowEditing="false" width="180" template="#categoryTemplate"></e-grid-column>
+                    <e-grid-column headerText="Spent / Progress" field="ActualSpent" allowEditing="false" width="250" template="#progressTemplate"></e-grid-column>
+                    <e-grid-column headerText="Target (%)" field="TargetPercentage" format="n2" editType="numericEdit" textAlign="Right" width="150" template="#editablePercentageTemplate"></e-grid-column>
+                    <e-grid-column headerText="Calculated Limit" field="CalculatedAmount" format="c2" allowEditing="false" textAlign="Right" width="150" customAttributes="@(new { @class = "fw-bold" })"></e-grid-column>
+                    <e-grid-column headerText="Actions" width="100" template="#actionTemplate" textAlign="Center" allowEditing="false"></e-grid-column>
                 </e-grid-columns>
             </ejs-grid>
         </div>
@@ -98,6 +111,7 @@
     </div>
 </div>
 
+@* Templates *@
 <script id="categoryTemplate" type="text/x-template">
     <div class="d-flex align-items-center">
         <span class="me-2">${CategoryIcon}</span>
@@ -105,13 +119,63 @@
     </div>
 </script>
 
+<script id="progressTemplate" type="text/x-template">
+    <div class="d-flex flex-column">
+        <div class="d-flex justify-content-between mb-1">
+            <small>${FormattedSpent}</small>
+            <small class="text-muted">${ProgressPercentageRounded}%</small>
+        </div>
+        <div class="progress" style="height: 8px; background-color: #2c343f; overflow: visible;">
+            <div class="progress-bar ${ProgressCssClass}" 
+                 role="progressbar" 
+                 style="width: ${ProgressWidth}%">
+            </div>
+        </div>
+    </div>
+</script>
+
+<script id="editablePercentageTemplate" type="text/x-template">
+    <div class="d-flex align-items-center justify-content-end">
+        <span>${FormattedTargetPercentage}%</span>
+        <i class="fa-solid fa-pen-to-square text-muted ms-2 small"></i>
+    </div>
+</script>
+
+<script id="actionTemplate" type="text/x-template">
+    <div id="deleteBtn_${CategoryId}">
+        <button class="btn btn-sm btn-link text-danger no-a-decoration" onclick="confirmDelete(${CategoryId}, true)">
+            <i class="fa-solid fa-trash-can fa-lg"></i>
+        </button>
+    </div>
+    <div id="confirmDeleteBtn_${CategoryId}" style="display:none">
+        <button class="btn btn-sm btn-danger py-0 px-1 me-2" onclick="deleteBudget(${CategoryId})">Yes</button>
+        <button class="btn btn-sm btn-secondary py-0 px-1" onclick="confirmDelete(${CategoryId}, false)">No</button>
+    </div>
+</script>
+
 @section Scripts {
+    <script src="~/js/deletescript.js"></script>
     <script>
+        const totalIncomeRaw = parseFloat("@Model.TotalIncome".replace(/[^0-9.-]+/g, ""));
+
         function onDateChange(args) {
             if (args.value) {
                 const date = args.value;
                 const formattedDate = date.getFullYear() + "-" + (date.getMonth() + 1) + "-01";
                 window.location.href = "/Budget?date=" + formattedDate;
+            }
+        }
+
+        function onRecordClick(args) {
+            // Single-click editing: if user clicks the TargetPercentage cell, start editing
+            if (args.column.field === "TargetPercentage") {
+                this.editModule.editCell(args.rowIndex, args.column.field);
+            }
+        }
+
+        function onQueryCellInfo(args) {
+            if (args.column.field === "TargetPercentage") {
+                args.cell.classList.add("editable-cell");
             }
         }
 
@@ -137,8 +201,8 @@
         }
 
         async function addCategory() {
-            const dropdown = document.getElementById('availableCategories').ej2_instances[0];
-            const categoryId = dropdown.value;
+            const dropdownList = document.getElementById('availableCategories').ej2_instances[0];
+            const categoryId = dropdownList.value;
 
             if (!categoryId) {
                 alert("Please select a category first.");
@@ -146,6 +210,25 @@
             }
 
             const response = await fetch('/Budget/AddCategory', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                },
+                body: JSON.stringify({
+                    CategoryId: categoryId,
+                    Month: @Model.Month,
+                    Year: @Model.Year
+                })
+            });
+
+            if (response.ok) {
+                window.location.reload();
+            }
+        }
+
+        async function deleteBudget(categoryId) {
+            const response = await fetch('/Budget/DeleteBudget', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -203,8 +286,14 @@
     .e-grid .e-row {
         background-color: transparent !important;
     }
-    /* Style for the numeric textbox in the widget */
     .e-numeric.e-control-wrapper.text-center input {
         text-align: center !important;
+    }
+    .editable-cell {
+        cursor: pointer;
+        transition: background-color 0.2s;
+    }
+    .e-row:hover .editable-cell {
+        background-color: #2c343f !important;
     }
 </style>

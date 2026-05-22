@@ -80,6 +80,22 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        public async Task<IActionResult> DeleteBudget([FromBody] DeleteBudgetModel model)
+        {
+            var userId = GetCurrentUserId();
+            var budget = await _context.Budgets
+                .FirstOrDefaultAsync(b => b.CategoryId == model.CategoryId && b.Month == model.Month && b.Year == model.Year && b.UserId == userId);
+
+            if (budget != null)
+            {
+                _context.Budgets.Remove(budget);
+                await _context.SaveChangesAsync();
+            }
+
+            return Ok();
+        }
+
+        [HttpPost]
         public async Task<IActionResult> UpdateExpectedIncome([FromBody] IncomeUpdateModel model)
         {
             var userId = GetCurrentUserId();
@@ -133,6 +149,67 @@ namespace ExpenseTracker.Controllers
             return RedirectToAction(nameof(Index), new { date = new DateTime(year, month, 1) });
         }
 
+        [HttpPost]
+        public async Task<IActionResult> CopyPreviousMonth(int month, int year)
+        {
+            var userId = GetCurrentUserId();
+            var targetDate = new DateTime(year, month, 1);
+            var prevDate = targetDate.AddMonths(-1);
+
+            // Get source budgets from previous month
+            var sourceBudgets = await _context.Budgets
+                .Where(b => b.UserId == userId && b.Month == prevDate.Month && b.Year == prevDate.Year)
+                .ToListAsync();
+
+            if (!sourceBudgets.Any())
+            {
+                // Optionally handle case where no previous month exists
+                return RedirectToAction(nameof(Index), new { date = targetDate });
+            }
+
+            foreach (var source in sourceBudgets)
+            {
+                var existing = await _context.Budgets
+                    .FirstOrDefaultAsync(b => b.CategoryId == source.CategoryId && b.Month == month && b.Year == year && b.UserId == userId);
+
+                if (existing == null)
+                {
+                    _context.Budgets.Add(new Budget
+                    {
+                        CategoryId = source.CategoryId,
+                        Month = month,
+                        Year = year,
+                        UserId = userId,
+                        TargetPercentage = source.TargetPercentage
+                    });
+                }
+            }
+
+            // Also copy the Expected Income from MonthlyPlan if it exists
+            var prevPlan = await _context.MonthlyPlans
+                .FirstOrDefaultAsync(p => p.UserId == userId && p.Month == prevDate.Month && p.Year == prevDate.Year);
+            
+            if (prevPlan != null)
+            {
+                var targetPlan = await _context.MonthlyPlans
+                    .FirstOrDefaultAsync(p => p.UserId == userId && p.Month == month && p.Year == year);
+                
+                if (targetPlan == null)
+                {
+                    _context.MonthlyPlans.Add(new MonthlyPlan
+                    {
+                        UserId = userId,
+                        Month = month,
+                        Year = year,
+                        ExpectedIncome = prevPlan.ExpectedIncome
+                    });
+                }
+            }
+
+            await _context.SaveChangesAsync();
+            return RedirectToAction(nameof(Index), new { date = targetDate });
+        }
+
         private async Task<MonthlyBudgetViewModel> GetMonthlyBudgetViewModel(Guid userId, DateTime date)
         {
             var month = date.Month;
@@ -154,10 +231,18 @@ namespace ExpenseTracker.Controllers
                 .Where(b => b.UserId == userId && b.Month == month && b.Year == year)
                 .ToListAsync();
 
+            // Fetch actual transactions for progress bars
+            var startDateMonth = new DateTime(year, month, 1);
+            var endDateMonth = startDateMonth.AddMonths(1).AddDays(-1);
+            var transactions = await _context.Transactions
+                .Where(t => t.UserId == userId && t.Date >= startDateMonth && t.Date <= endDateMonth)
+                .ToListAsync();
+
             var categoryBudgets = new List<BudgetViewModel>();
             var availableCategories = new List<Category>();
             float totalAllocated = 0;
 
+            float totalAllocatedPercentage = 0;
             foreach (var category in allExpenseCategories)
             {
                 var budget = budgets.FirstOrDefault(b => b.CategoryId == category.CategoryId);
@@ -168,9 +253,12 @@ namespace ExpenseTracker.Controllers
                     if (budget.TargetPercentage.HasValue)
                     {
                         calculatedAmount = projectedIncome * (budget.TargetPercentage.Value / 100);
+                        totalAllocatedPercentage += budget.TargetPercentage.Value;
                     }
 
                     totalAllocated += calculatedAmount ?? 0;
+
+                    float actual = transactions.Where(t => t.CategoryId == category.CategoryId).Sum(t => t.Amount);
 
                     categoryBudgets.Add(new BudgetViewModel
                     {
@@ -178,7 +266,10 @@ namespace ExpenseTracker.Controllers
                         CategoryTitle = category.Title,
                         CategoryIcon = category.Icon ?? "",
                         TargetPercentage = budget?.TargetPercentage,
-                        CalculatedAmount = calculatedAmount
+                        CalculatedAmount = calculatedAmount,
+                        ActualSpent = actual,
+                        FormattedSpent = actual.ToString("C2"),
+                        ProgressPercentage = (calculatedAmount > 0) ? (actual / calculatedAmount.Value) * 100 : (actual > 0 ? 100 : 0)
                     });
                 }
                 else
@@ -195,6 +286,8 @@ namespace ExpenseTracker.Controllers
                 TotalIncome = projectedIncome.ToString("C2"),
                 TotalAllocated = totalAllocated.ToString("C2"),
                 Unallocated = (projectedIncome - totalAllocated).ToString("C2"),
+                AllocatedPercentage = totalAllocatedPercentage,
+                UnallocatedPercentage = 100 - totalAllocatedPercentage,
                 CategoryBudgets = categoryBudgets,
                 AvailableCategories = availableCategories.OrderBy(c => c.Title).ToList()
             };
@@ -210,6 +303,13 @@ namespace ExpenseTracker.Controllers
     }
 
     public class AddCategoryModel
+    {
+        public int CategoryId { get; set; }
+        public int Month { get; set; }
+        public int Year { get; set; }
+    }
+
+    public class DeleteBudgetModel
     {
         public int CategoryId { get; set; }
         public int Month { get; set; }
