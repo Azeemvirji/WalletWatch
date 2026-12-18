@@ -31,6 +31,7 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateBudget([FromBody] BudgetUpdateModel model)
         {
             var userId = GetCurrentUserId();
@@ -39,6 +40,15 @@ namespace ExpenseTracker.Controllers
 
             if (budget == null)
             {
+                var isAdmin = await UserIsAdmin();
+                var category = await GetAccessibleExpenseCategories(userId, isAdmin)
+                    .FirstOrDefaultAsync(c => c.CategoryId == model.CategoryId);
+
+                if (category == null)
+                {
+                    return NotFound();
+                }
+
                 budget = new Budget
                 {
                     CategoryId = model.CategoryId,
@@ -56,22 +66,31 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddCategory([FromBody] AddCategoryModel model)
         {
             var userId = GetCurrentUserId();
+            var isAdmin = await UserIsAdmin();
+            var category = await GetAccessibleExpenseCategories(userId, isAdmin)
+                .FirstOrDefaultAsync(c => c.CategoryId == model.CategoryId);
+
+            if (category == null)
+            {
+                return NotFound();
+            }
+
             var existingBudget = await _context.Budgets
                 .FirstOrDefaultAsync(b => b.CategoryId == model.CategoryId && b.Month == model.Month && b.Year == model.Year && b.UserId == userId);
 
             if (existingBudget == null)
             {
-                var category = await _context.Categories.FindAsync(model.CategoryId);
                 _context.Budgets.Add(new Budget
                 {
                     CategoryId = model.CategoryId,
                     Month = model.Month,
                     Year = model.Year,
                     UserId = userId,
-                    TargetPercentage = category?.DefaultTargetPercentage ?? 0
+                    TargetPercentage = category.DefaultTargetPercentage ?? 0
                 });
                 await _context.SaveChangesAsync();
             }
@@ -80,6 +99,7 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteBudget([FromBody] DeleteBudgetModel model)
         {
             var userId = GetCurrentUserId();
@@ -96,6 +116,7 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateExpectedIncome([FromBody] IncomeUpdateModel model)
         {
             var userId = GetCurrentUserId();
@@ -120,11 +141,13 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UseDefaults(int month, int year)
         {
             var userId = GetCurrentUserId();
-            var categories = await _context.Categories
-                .Where(c => (c.UserId == userId || c.UserId == Guid.Empty) && c.Type == TransactionType.Expense && c.DefaultTargetPercentage != null)
+            var isAdmin = await UserIsAdmin();
+            var categories = await GetAccessibleExpenseCategories(userId, isAdmin)
+                .Where(c => c.DefaultTargetPercentage != null)
                 .ToListAsync();
 
             foreach (var category in categories)
@@ -150,6 +173,7 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> CopyPreviousMonth(int month, int year)
         {
             var userId = GetCurrentUserId();
@@ -223,8 +247,8 @@ namespace ExpenseTracker.Controllers
             
             float projectedIncome = plan?.ExpectedIncome ?? 0;
 
-            var allExpenseCategories = await _context.Categories
-                .Where(c => (c.UserId == userId || c.UserId == Guid.Empty) && c.Type == TransactionType.Expense)
+            var isAdmin = await UserIsAdmin();
+            var allExpenseCategories = await GetAccessibleExpenseCategories(userId, isAdmin)
                 .ToListAsync();
 
             var budgets = await _context.Budgets
@@ -291,6 +315,13 @@ namespace ExpenseTracker.Controllers
                 CategoryBudgets = categoryBudgets,
                 AvailableCategories = availableCategories.OrderBy(c => c.Title).ToList()
             };
+        }
+
+        private IQueryable<Category> GetAccessibleExpenseCategories(Guid userId, bool isAdmin)
+        {
+            return _context.Categories.Where(c =>
+                c.Type == TransactionType.Expense &&
+                (c.UserId == userId || (isAdmin && c.UserId == Guid.Empty)));
         }
     }
 

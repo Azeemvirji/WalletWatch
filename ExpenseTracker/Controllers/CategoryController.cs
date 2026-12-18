@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using ExpenseTracker.Models;
+using ExpenseTracker.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 
@@ -68,61 +69,83 @@ namespace ExpenseTracker.Controllers
         }
 
         // GET: Category/AddOrEdit
-        public IActionResult AddOrEdit(int id = 0)
+        public async Task<IActionResult> AddOrEdit(int id = 0)
         {
             if (id == 0)
             {
-                return View(new Category());
+                return View(new CategoryViewModel());
             }
             else
             {
                 var userId = GetCurrentUserId();
-                var isAdmin = UserIsAdmin().Result;
+                var isAdmin = await UserIsAdmin();
 
                 // Allow editing if:
                 // 1. User is an Admin
                 // 2. The category belongs to the user
                 // 3. It is a system category AND user is Admin (regular users shouldn't edit system categories)
-                var category = _context.Categories
-                    .FirstOrDefault(c => c.CategoryId == id && (isAdmin || c.UserId == userId));
+                var category = await _context.Categories
+                    .FirstOrDefaultAsync(c => c.CategoryId == id && (isAdmin || c.UserId == userId));
                 
                 if (category == null)
                 {
                     return NotFound();
                 }
-                
-                return View(category);
+
+                var viewModel = new CategoryViewModel
+                {
+                    CategoryId = category.CategoryId,
+                    Title = category.Title,
+                    Icon = category.Icon,
+                    Type = category.Type,
+                    DefaultTargetPercentage = category.DefaultTargetPercentage
+                };
+
+                return View(viewModel);
             }
         }
 
         // POST: Category/AddOrEdit
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddOrEdit([Bind("CategoryId,UserId,Title,Icon,Type,DefaultTargetAmount,DefaultTargetPercentage")] Category category)
+        public async Task<IActionResult> AddOrEdit(CategoryViewModel viewModel)
         {
             var userId = GetCurrentUserId();
             var isAdmin = await UserIsAdmin();
             if (ModelState.IsValid)
             {
-                if (category.CategoryId == 0)
+                if (viewModel.CategoryId == 0)
                 {
-                    category.UserId = userId;
+                    var category = new Category
+                    {
+                        UserId = userId,
+                        Title = viewModel.Title,
+                        Icon = viewModel.Icon,
+                        Type = viewModel.Type,
+                        DefaultTargetPercentage = viewModel.DefaultTargetPercentage
+                    };
                     _context.Add(category);
                 }
                 else
                 {
-                    if(category.UserId == userId || isAdmin)
+                    var existingCategory = await _context.Categories
+                        .FirstOrDefaultAsync(c => c.CategoryId == viewModel.CategoryId && (c.UserId == userId || isAdmin));
+
+                    if (existingCategory == null)
                     {
-                        _context.Update(category);
+                        return NotFound();
                     }
+
+                    existingCategory.Title = viewModel.Title;
+                    existingCategory.Icon = viewModel.Icon;
+                    existingCategory.Type = viewModel.Type;
+                    existingCategory.DefaultTargetPercentage = viewModel.DefaultTargetPercentage;
                 }
 
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            return View(category);
+            return View(viewModel);
         }
 
         // GET: Category/Delete/5

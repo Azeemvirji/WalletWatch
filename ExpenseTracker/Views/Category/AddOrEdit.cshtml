@@ -1,4 +1,4 @@
-﻿@model ExpenseTracker.Models.Category
+﻿@model ExpenseTracker.ViewModels.CategoryViewModel
 
 @{
     ViewData["Title"] = Model.CategoryId == 0 ? "Create a new category" : "Edit category";
@@ -18,7 +18,6 @@
             <form asp-action="AddOrEdit">
                 <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                 <input type="hidden" name="CategoryId" value="@Model.CategoryId">
-                <input type="hidden" name="UserId" value="@Model.UserId" />
 
                 <div class="mb-3">
                      <div class='e-btn-group custom-rbt-group'>

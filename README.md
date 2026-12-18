@@ -6,7 +6,7 @@
 
 ## 🚀 Live Demo
 The application is hosted on MonsterASP. You can view it here:  
-👉 **[Live Demo](http://walletwatch.runasp.net/)**  
+👉 **[Live Demo](https://walletwatch.runasp.net/)**  
 
 ### 🔑 Test Credentials
 Explore the app without creating an account:
@@ -16,9 +16,10 @@ Explore the app without creating an account:
 ---
 
 ## ✨ Key Features
-- **Interactive Dashboard:** Real-time visualization of your Income vs. Expenses using Syncfusion charts.
+- **Interactive Dashboard:** Real-time visualization of your Income vs. Expenses using Syncfusion charts, plus a live monthly budget progress overview.
+- **Monthly Budgeting:** Set projected monthly income and percentage-based category targets, track actual spending with visual progress bars, apply category defaults, or copy budgets from the previous month.
 - **Transaction Management:** Effortlessly log your daily spending and earnings.
-- **Custom Categories:** Organize your finances with custom categories and intuitive icons.
+- **Custom Categories:** Organize your finances with custom categories, icons, and default budget percentages.
 - **Secure Authentication:** Robust user accounts and role-based access control via ASP.NET Core Identity.
 - **Data Isolation:** Your financial data is private and tied securely to your account.
 
@@ -66,4 +67,4 @@ Explore the app without creating an account:
 This project is open-source. Feel free to use and modify it for your own needs.
 
 ## ✉️ Contact
-Have questions or feedback? Visit the [Privacy Page](http://walletwatch.runasp.net/Home/Privacy) on the live site to fill out a contact form.
+Have questions or feedback? Visit the [Privacy Page](https://walletwatch.runasp.net/Home/Privacy) on the live site to fill out a contact form.

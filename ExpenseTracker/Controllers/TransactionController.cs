@@ -83,11 +83,11 @@ namespace ExpenseTracker.Controllers
         }
 
         // GET: Transaction/AddOrEdit
-        public IActionResult AddOrEdit(int id = 0)
+        public async Task<IActionResult> AddOrEdit(int id = 0)
         {
             var userId = GetCurrentUserId();
-            PopulateCategories();
-            ViewData["CategoryId"] = new SelectList(_context.Categories.Where(c => c.UserId == userId), "CategoryId", "CategoryId");
+            await PopulateCategoriesAsync();
+            ViewData["CategoryId"] = new SelectList(await _context.Categories.Where(c => c.UserId == userId).ToListAsync(), "CategoryId", "CategoryId");
             
             if (id == 0)
             {
@@ -95,7 +95,7 @@ namespace ExpenseTracker.Controllers
             }
             else
             {
-                var transaction = _context.Transactions.FirstOrDefault(t => t.TransactionId == id && t.UserId == userId);
+                var transaction = await _context.Transactions.FirstOrDefaultAsync(t => t.TransactionId == id && t.UserId == userId);
                 if (transaction != null)
                 {
                     // Map Model to ViewModel
@@ -163,7 +163,7 @@ namespace ExpenseTracker.Controllers
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            PopulateCategories();
+            await PopulateCategoriesAsync();
             return View(viewModel);
         }
 
@@ -192,18 +192,18 @@ namespace ExpenseTracker.Controllers
         }
 
         [NonAction]
-        public void PopulateCategories()
+        public async Task PopulateCategoriesAsync()
         {
             var userId = GetCurrentUserId();
-            var isAdmin = UserIsAdmin().Result;
+            var isAdmin = await UserIsAdmin();
 
             if (isAdmin)
             {
-                ViewBag.Categories = _context.Categories.Where(c => c.UserId == userId || c.UserId == Guid.Empty).ToList();
+                ViewBag.Categories = await _context.Categories.Where(c => c.UserId == userId || c.UserId == Guid.Empty).ToListAsync();
             }
             else
             {
-                ViewBag.Categories = _context.Categories.Where(c => c.UserId == userId).ToList();
+                ViewBag.Categories = await _context.Categories.Where(c => c.UserId == userId).ToListAsync();
             }
 
             //Category DefaultCategory = new Category() { CategoryId = 0, Title = "Choose a Category" };
