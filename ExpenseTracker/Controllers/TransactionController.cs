@@ -30,43 +30,42 @@ namespace ExpenseTracker.Controllers
         }
 
         // GET: Transaction
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? button)
         {
-            DateTime date = DateTime.Today;
+            DateTime today = DateTime.Today;
+            DateTime resolvedStart = startDate ?? GetMonthStartDate(today);
+            DateTime resolvedEnd = endDate ?? GetMonthEndDate(today);
 
-            DateTime startDate = GetMonthStartDate(date);
-            DateTime endDate = GetMonthEndDate(date);
-
-            ViewData["startDate"] = startDate;
-            ViewData["endDate"] = endDate;
-
-            var applicationDbContext = _context.Transactions.Where(t => t.UserId == GetCurrentUserId() && t.Date >= startDate && t.Date <= endDate).OrderByDescending(t => t.Date).Include(t => t.Category);
-            return View(await applicationDbContext.ToListAsync());
-        }
-
-        [HttpPost]
-        public async Task<IActionResult> Index(DateTime startDate, DateTime endDate, string button)
-        {
-            DateTime date = DateTime.Today;
-
-            if (button == DashboardFilter.ThisWeek)
+            if (!string.IsNullOrEmpty(button))
             {
-                var start = DayOfWeek.Monday - date.DayOfWeek;
-
-                startDate = date.AddDays(start);
-                endDate = startDate.AddDays(6);
-            }
-            else if (button == DashboardFilter.ThisMonth)
-            {
-                startDate = GetMonthStartDate(date);
-                endDate = GetMonthEndDate(date);
+                if (button == DashboardFilter.ThisMonth)
+                {
+                    return RedirectToMonth(today);
+                }
+                else if (button == DashboardFilter.PrevMonth)
+                {
+                    var prevMonth = new DateTime(resolvedStart.Year, resolvedStart.Month, 1).AddMonths(-1);
+                    return RedirectToMonth(prevMonth);
+                }
+                else if (button == DashboardFilter.NextMonth)
+                {
+                    var nextMonth = new DateTime(resolvedStart.Year, resolvedStart.Month, 1).AddMonths(1);
+                    return RedirectToMonth(nextMonth);
+                }
             }
 
-            ViewData["startDate"] = startDate;
-            ViewData["endDate"] = endDate;
+            ViewData["startDate"] = resolvedStart;
+            ViewData["endDate"] = resolvedEnd;
+            ViewData["isCurrentMonth"] = resolvedStart.Date == GetMonthStartDate(today).Date
+                && resolvedEnd.Date == GetMonthEndDate(today).Date;
 
-            var applicationDbContext = _context.Transactions.Where(t => t.UserId == GetCurrentUserId() && t.Date >= startDate && t.Date <= endDate).OrderByDescending(t => t.Date).Include(t => t.Category);
-            return View(await applicationDbContext.ToListAsync());
+            var transactions = await _context.Transactions
+                .Where(t => t.UserId == GetCurrentUserId() && t.Date >= resolvedStart && t.Date <= resolvedEnd)
+                .OrderByDescending(t => t.Date)
+                .Include(t => t.Category)
+                .ToListAsync();
+
+            return View(transactions);
         }
 
         // GET: Transaction/Details/5
@@ -167,7 +166,7 @@ namespace ExpenseTracker.Controllers
                     }
                 }
                 await _context.SaveChangesAsync();
-                return RedirectToAction(nameof(Index));
+                return RedirectToMonth(viewModel.Date);
             }
             await PopulateCategoriesAsync();
             return View(viewModel);
@@ -183,13 +182,15 @@ namespace ExpenseTracker.Controllers
                 return Problem("Entity set 'ApplicationDbContext.Transactions'  is null.");
             }
             var transaction = await _context.Transactions.FindAsync(id);
+            DateTime? deletedDate = null;
             if (transaction != null && transaction.UserId == GetCurrentUserId())
             {
+                deletedDate = transaction.Date;
                 _context.Transactions.Remove(transaction);
             }
 
             await _context.SaveChangesAsync();
-            return RedirectToAction(nameof(Index));
+            return deletedDate.HasValue ? RedirectToMonth(deletedDate.Value) : RedirectToAction(nameof(Index));
         }
 
         // GET: Transaction/Import
@@ -266,7 +267,28 @@ namespace ExpenseTracker.Controllers
             var importedCount = await _importService.ImportTransactionsAsync(model.Rows, userId, isAdmin);
             TempData["SuccessMessage"] = $"Successfully imported {importedCount} transaction{(importedCount == 1 ? "" : "s")}.";
 
-            return RedirectToAction(nameof(Index));
+            var minDate = selectedRows.Min(r => r.Date);
+            var maxDate = selectedRows.Max(r => r.Date);
+            if (minDate.Year == maxDate.Year && minDate.Month == maxDate.Month)
+            {
+                return RedirectToMonth(minDate);
+            }
+
+            return RedirectToDateRange(minDate, maxDate);
+        }
+
+        private IActionResult RedirectToMonth(DateTime date)
+        {
+            return RedirectToDateRange(GetMonthStartDate(date), GetMonthEndDate(date));
+        }
+
+        private IActionResult RedirectToDateRange(DateTime startDate, DateTime endDate)
+        {
+            return RedirectToAction(nameof(Index), new
+            {
+                startDate = startDate.ToString("yyyy-MM-dd"),
+                endDate = endDate.ToString("yyyy-MM-dd")
+            });
         }
 
         private async Task<List<Category>> GetAccessibleCategoriesForImportAsync(Guid userId, bool isAdmin)
