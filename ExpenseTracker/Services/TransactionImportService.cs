@@ -391,6 +391,21 @@ namespace ExpenseTracker.Services
             {
                 row.DuplicateStatus = DuplicateStatus.PossibleDuplicate;
                 row.DuplicateReason = $"Possible match: {possibleMatch.Name} ({possibleMatch.Amount:C2} on {possibleMatch.Date:MMM d, yyyy})";
+                return;
+            }
+
+            // Third, look for same date + similar name but a different amount (catches penny typos or updated tips)
+            var amountMismatch = existingTransactions
+                .Where(e =>
+                    e.Date.Date == row.Date.Date
+                    && NamesLookSimilar(e.Name, row.Name, row.Note))
+                .OrderBy(e => Math.Abs(e.Amount - row.Amount))
+                .FirstOrDefault();
+
+            if (amountMismatch != null)
+            {
+                row.DuplicateStatus = DuplicateStatus.AmountMismatch;
+                row.DuplicateReason = $"Amount differs: {amountMismatch.Name} ({amountMismatch.Amount:C2} on {amountMismatch.Date:MMM d, yyyy})";
             }
         }
 

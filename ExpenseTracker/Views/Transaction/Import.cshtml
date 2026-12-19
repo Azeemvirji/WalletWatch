@@ -254,6 +254,13 @@
                                             </span>
                                             <small class="text-warning" style="font-size: 0.72rem;">@row.DuplicateReason</small>
                                         }
+                                        else if (row.DuplicateStatus == DuplicateStatus.AmountMismatch)
+                                        {
+                                            <span class="badge bg-warning text-dark text-wrap text-start" title="@row.DuplicateReason">
+                                                <i class="fa-solid fa-scale-unbalanced me-1"></i>Amount Differs
+                                            </span>
+                                            <small class="text-warning" style="font-size: 0.72rem;">@row.DuplicateReason</small>
+                                        }
 
                                         @if (row.IsPayment)
                                         {

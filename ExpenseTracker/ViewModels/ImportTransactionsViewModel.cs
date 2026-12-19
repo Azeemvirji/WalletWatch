@@ -6,7 +6,8 @@ namespace ExpenseTracker.ViewModels
     {
         None = 0,
         PossibleDuplicate = 1,
-        ExactDuplicate = 2
+        ExactDuplicate = 2,
+        AmountMismatch = 3
     }
 
     public class ImportTransactionRowViewModel

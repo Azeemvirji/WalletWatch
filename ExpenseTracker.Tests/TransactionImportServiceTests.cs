@@ -108,6 +108,40 @@ namespace ExpenseTracker.Tests
         }
 
         [Fact]
+        public async Task ParseAndPreviewAsync_ShouldFlagAmountMismatchForSameDateAndMerchant()
+        {
+            var db = GetDatabaseContext();
+            var userId = Guid.NewGuid();
+            var food = new Category { CategoryId = 1, Title = "Eating Out", Type = TransactionType.Expense, UserId = userId };
+            db.Categories.Add(food);
+
+            // Manually entered $18.03 (2-cent typo)
+            db.Transactions.Add(new Transaction
+            {
+                TransactionId = 1,
+                Name = "Gelo Cafe",
+                Amount = 18.03f,
+                CategoryId = 1,
+                Date = new DateTime(2026, 11, 20),
+                UserId = userId
+            });
+            await db.SaveChangesAsync();
+
+            var service = new TransactionImportService(db);
+            var csv = """
+                Date,Time,Cardholder,Amount,Points,Balance,Status,Type,Merchant,Description
+                2026-11-20,"1:00 PM","Azeem Virji",18.01,36,100.00,Posted,Purchase,"Gelo Cafe","GELO CAFE HENRICO VA"
+                """;
+
+            var result = await service.ParseAndPreviewAsync(ToStream(csv), "nov.csv", userId, isAdmin: false);
+
+            result.Rows[0].DuplicateStatus.Should().Be(DuplicateStatus.AmountMismatch);
+            result.Rows[0].DuplicateReason.Should().Contain("Gelo Cafe");
+            result.Rows[0].DuplicateReason.Should().Contain("$18.03");
+            result.Rows[0].Selected.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task ParseAndPreviewAsync_ShouldAutoSuggestCategoriesFromHistoryIncludingRefundPrefix()
         {
             var db = GetDatabaseContext();
