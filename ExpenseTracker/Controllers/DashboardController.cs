@@ -47,5 +47,27 @@ namespace ExpenseTracker.Controllers
             ViewBag.ProjectedIncome = dashboardData.ProjectedIncome;
             ViewBag.BudgetProgress = dashboardData.BudgetProgress;
         }
+
+        [HttpGet]
+        public async Task<IActionResult> CategoryTransactions(int categoryId, DateTime? date)
+        {
+            DateTime selectedDate = date ?? DateTime.Today;
+            DateTime startDate = GetMonthStartDate(selectedDate);
+            DateTime endDate = GetMonthEndDate(selectedDate);
+
+            var result = await _transactionService.GetCategoryTransactionsAsync(
+                GetCurrentUserId(),
+                await UserIsAdmin(),
+                categoryId,
+                startDate,
+                endDate);
+
+            if (result == null)
+            {
+                return NotFound();
+            }
+
+            return Json(result);
+        }
     }
 }

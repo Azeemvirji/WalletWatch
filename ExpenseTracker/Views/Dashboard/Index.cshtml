@@ -1,6 +1,7 @@
 ﻿@{
     ViewData["isDashboard"] = true;
     var Date = ViewData["Date"];
+    var selectedDateParam = Date is DateTime dt ? dt.ToString("yyyy-MM-dd") : DateTime.Today.ToString("yyyy-MM-01");
 }
 
 <div class="row mb-4">
@@ -70,24 +71,26 @@
                 <div class="row">
                     @foreach (var item in ViewBag.BudgetProgress as List<ExpenseTracker.ViewModels.CategoryProgressViewModel>)
                     {
-                        <div class="col-md-6 mb-4">
-                            <div class="d-flex justify-content-between mb-1">
-                                <span>@item.CategoryIcon @item.CategoryTitle</span>
-                                <span>@item.FormattedSpent / <small class="text-muted">@item.FormattedAllocated</small></span>
-                            </div>
-                            <div class="progress" style="height: 10px; background-color: #2c343f;">
-                                <div class="progress-bar @(item.ProgressPercentage > 100 ? "bg-danger" : (item.ProgressPercentage > 85 ? "bg-warning" : "bg-success"))" 
-                                     role="progressbar" 
-                                     style="width: @(Math.Min(item.ProgressPercentage, 100))%" 
-                                     aria-valuenow="@item.ProgressPercentage" 
-                                     aria-valuemin="0" 
-                                     aria-valuemax="100">
+                        <div class="col-md-6 mb-3">
+                            <div class="budget-progress-item p-2 rounded" role="button" title="Click to view transactions" onclick="openCategoryDrawer(@item.CategoryId)">
+                                <div class="d-flex justify-content-between mb-1">
+                                    <span>@item.CategoryIcon @item.CategoryTitle</span>
+                                    <span>@item.FormattedSpent / <small class="text-muted">@item.FormattedAllocated</small></span>
                                 </div>
+                                <div class="progress" style="height: 10px; background-color: #2c343f;">
+                                    <div class="progress-bar @(item.ProgressPercentage > 100 ? "bg-danger" : (item.ProgressPercentage > 85 ? "bg-warning" : "bg-success"))" 
+                                         role="progressbar" 
+                                         style="width: @(Math.Min(item.ProgressPercentage, 100))%" 
+                                         aria-valuenow="@item.ProgressPercentage" 
+                                         aria-valuemin="0" 
+                                         aria-valuemax="100">
+                                    </div>
+                                </div>
+                                @if (item.ProgressPercentage > 100)
+                                {
+                                    <small class="text-danger">Over budget by @((item.ActualSpent - item.AllocatedAmount).ToString("C2"))</small>
+                                }
                             </div>
-                            @if (item.ProgressPercentage > 100)
-                            {
-                                <small class="text-danger">Over budget by @((item.ActualSpent - item.AllocatedAmount).ToString("C2"))</small>
-                            }
                         </div>
                     }
                 </div>
@@ -116,7 +119,7 @@ else
             <div class="p-4">
                 <h5 class="fw-bold">Expense By Category</h5>
             </div>
-            <ejs-accumulationchart id="doughnutchart" enableSmartLabels background="#1a222b">
+            <ejs-accumulationchart id="doughnutchart" enableSmartLabels background="#1a222b" pointClick="onChartPointClick">
                 <e-accumulation-series-collection>
                     <e-accumulation-series dataSource="@ViewBag.Expenses"
                                            xName="categoryTitleWithIcon" yName="amount"
@@ -133,33 +136,250 @@ else
         </div>
     </div>
     <div class="col-md-8">
-        <h4>Income</h4>
-        <ejs-grid id="income" dataSource="@ViewBag.Income" gridLines="None" allowPaging="true">
+        <div class="d-flex justify-content-between align-items-baseline">
+            <h4>Income</h4>
+            <small class="text-muted">Click any category to view transactions</small>
+        </div>
+        <ejs-grid id="income" dataSource="@ViewBag.Income" gridLines="None" allowPaging="true" recordClick="onCategoryRowClick" cssClass="clickable-category-grid">
             <e-grid-pagesettings pageSize="2"></e-grid-pagesettings>
             <e-grid-columns>
                 <e-grid-column headerText="Category" field="categoryTitleWithIcon"></e-grid-column>
                 <e-grid-column headerText="Amount" field="formattedAmount" format="c2"></e-grid-column>
             </e-grid-columns>
         </ejs-grid>
-        <h4>Expenses</h4>
-        <ejs-grid id="expenses" dataSource="@ViewBag.Expenses" gridLines="None" allowPaging="true">
+        <h4 class="mt-3">Expenses</h4>
+        <ejs-grid id="expenses" dataSource="@ViewBag.Expenses" gridLines="None" allowPaging="true" recordClick="onCategoryRowClick" cssClass="clickable-category-grid">
             <e-grid-pagesettings pageSize="5"></e-grid-pagesettings>
             <e-grid-columns>
                 <e-grid-column headerText="Category" field="categoryTitleWithIcon"></e-grid-column>
                 <e-grid-column headerText="Amount" field="formattedAmount" format="c2"></e-grid-column>
             </e-grid-columns>
-            </ejs-grid>
+        </ejs-grid>
+    </div>
+</div>
+
+@* Slide-out Category Transactions Drawer *@
+<div class="offcanvas offcanvas-end dashboard-drawer" tabindex="-1" id="categoryTransactionsDrawer" aria-labelledby="drawerCategoryTitle">
+    <div class="offcanvas-header border-bottom border-secondary">
+        <div>
+            <h5 class="offcanvas-title fw-bold mb-0" id="drawerCategoryTitle">Category</h5>
+            <small class="text-muted" id="drawerMonthLabel"></small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body d-flex flex-column">
+        <div id="drawerLoading" class="text-center py-5 d-none">
+            <div class="spinner-border text-info" role="status">
+                <span class="visually-hidden">Loading...</span>
             </div>
+            <div class="text-muted small mt-2">Loading transactions...</div>
+        </div>
+
+        <div id="drawerError" class="alert alert-danger d-none" role="alert"></div>
+
+        <div id="drawerContent" class="d-none">
+            <div class="d-flex justify-content-between align-items-center p-3 rounded mb-3" style="background-color: #222b33;">
+                <div>
+                    <div class="text-muted small">Total</div>
+                    <div class="fs-4 fw-bold" id="drawerTotalAmount">$0.00</div>
+                </div>
+                <div class="text-end">
+                    <div class="text-muted small" id="drawerCountLabel">0 transactions</div>
+                    <div class="btn-group btn-group-sm mt-1" role="group" aria-label="Sort transactions">
+                        <button type="button" class="btn btn-outline-light active" id="sortNewestBtn" onclick="setDrawerSort('newest')">Newest</button>
+                        <button type="button" class="btn btn-outline-light" id="sortHighestBtn" onclick="setDrawerSort('highest')">Highest $</button>
+                    </div>
+                </div>
             </div>
 
-            @section Scripts {
-            <script>
-            function onDateChange(args) {
+            <div id="drawerEmptyState" class="text-center text-muted py-4 d-none">
+                No transactions found in this category for this month.
+            </div>
+
+            <div id="drawerTransactionList" class="d-flex flex-column gap-2"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .dashboard-drawer {
+        background-color: #1a222b;
+        color: #fff;
+        width: 440px !important;
+        max-width: 100vw;
+    }
+
+    .budget-progress-item {
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+    }
+
+    .budget-progress-item:hover {
+        background-color: #222b33;
+    }
+
+    .clickable-category-grid .e-row {
+        cursor: pointer;
+    }
+
+    .clickable-category-grid .e-row:hover .e-rowcell {
+        background-color: #222b33 !important;
+    }
+
+    .drawer-tx-card {
+        background-color: #222b33;
+        border: 1px solid #2e3a46;
+        border-radius: 0.65rem;
+        padding: 0.75rem 0.9rem;
+    }
+</style>
+
+@section Scripts {
+    <script>
+        const currentDashboardDate = "@selectedDateParam";
+        let currentDrawerData = null;
+        let currentDrawerSort = 'newest';
+        let categoryDrawerInstance = null;
+
+        function onDateChange(args) {
             if (args.value) {
                 const date = args.value;
                 const formattedDate = date.getFullYear() + "-" + (date.getMonth() + 1) + "-01";
                 window.location.href = "/Dashboard?date=" + formattedDate;
             }
+        }
+
+        function onCategoryRowClick(args) {
+            if (args && args.rowData && args.rowData.categoryId) {
+                openCategoryDrawer(args.rowData.categoryId);
             }
-            </script>
+        }
+
+        function onChartPointClick(args) {
+            if (args && typeof args.pointIndex === 'number' && this.series && this.series[0]) {
+                const dataSource = this.series[0].dataSource;
+                if (dataSource && dataSource[args.pointIndex] && dataSource[args.pointIndex].categoryId) {
+                    openCategoryDrawer(dataSource[args.pointIndex].categoryId);
+                }
             }
+        }
+
+        async function openCategoryDrawer(categoryId) {
+            const drawerEl = document.getElementById('categoryTransactionsDrawer');
+            if (!categoryDrawerInstance) {
+                categoryDrawerInstance = new bootstrap.Offcanvas(drawerEl);
+            }
+
+            const loadingEl = document.getElementById('drawerLoading');
+            const contentEl = document.getElementById('drawerContent');
+            const errorEl = document.getElementById('drawerError');
+
+            document.getElementById('drawerCategoryTitle').textContent = 'Loading...';
+            document.getElementById('drawerMonthLabel').textContent = '';
+            loadingEl.classList.remove('d-none');
+            contentEl.classList.add('d-none');
+            errorEl.classList.add('d-none');
+
+            categoryDrawerInstance.show();
+
+            try {
+                const url = `/Dashboard/CategoryTransactions?categoryId=${encodeURIComponent(categoryId)}&date=${encodeURIComponent(currentDashboardDate)}`;
+                const response = await fetch(url);
+                if (!response.ok) {
+                    throw new Error('Could not load transactions for this category.');
+                }
+
+                currentDrawerData = await response.json();
+                currentDrawerSort = 'newest';
+                document.getElementById('sortNewestBtn').classList.add('active');
+                document.getElementById('sortHighestBtn').classList.remove('active');
+
+                renderDrawerData();
+
+                loadingEl.classList.add('d-none');
+                contentEl.classList.remove('d-none');
+            } catch (err) {
+                loadingEl.classList.add('d-none');
+                errorEl.textContent = err.message || 'An error occurred while loading transactions.';
+                errorEl.classList.remove('d-none');
+            }
+        }
+
+        function setDrawerSort(mode) {
+            currentDrawerSort = mode;
+            document.getElementById('sortNewestBtn').classList.toggle('active', mode === 'newest');
+            document.getElementById('sortHighestBtn').classList.toggle('active', mode === 'highest');
+            renderDrawerData();
+        }
+
+        function renderDrawerData() {
+            if (!currentDrawerData) return;
+
+            document.getElementById('drawerCategoryTitle').textContent = currentDrawerData.categoryTitleWithIcon;
+            document.getElementById('drawerMonthLabel').textContent = currentDrawerData.monthLabel;
+            document.getElementById('drawerTotalAmount').textContent = currentDrawerData.formattedTotal;
+            const count = currentDrawerData.transactionCount;
+            document.getElementById('drawerCountLabel').textContent = `${count} transaction${count === 1 ? '' : 's'}`;
+
+            const listEl = document.getElementById('drawerTransactionList');
+            const emptyEl = document.getElementById('drawerEmptyState');
+            listEl.innerHTML = '';
+
+            const items = [...(currentDrawerData.transactions || [])];
+            if (items.length === 0) {
+                emptyEl.classList.remove('d-none');
+                return;
+            }
+            emptyEl.classList.add('d-none');
+
+            if (currentDrawerSort === 'highest') {
+                items.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+            }
+
+            items.forEach(tx => {
+                const card = document.createElement('div');
+                card.className = 'drawer-tx-card d-flex justify-content-between align-items-start gap-2';
+
+                const left = document.createElement('div');
+                left.className = 'flex-grow-1 overflow-hidden';
+
+                const title = document.createElement('div');
+                title.className = 'fw-semibold text-truncate';
+                title.textContent = tx.name;
+                left.appendChild(title);
+
+                const meta = document.createElement('div');
+                meta.className = 'text-muted small';
+                meta.textContent = tx.formattedDate;
+                left.appendChild(meta);
+
+                if (tx.note) {
+                    const note = document.createElement('div');
+                    note.className = 'text-secondary small text-truncate mt-1';
+                    note.title = tx.note;
+                    note.textContent = tx.note;
+                    left.appendChild(note);
+                }
+
+                const right = document.createElement('div');
+                right.className = 'd-flex align-items-center gap-2 flex-shrink-0';
+
+                const amount = document.createElement('span');
+                amount.className = 'fw-bold ' + (tx.amount < 0 ? 'text-success' : '');
+                amount.textContent = tx.formattedAmount;
+                right.appendChild(amount);
+
+                const editLink = document.createElement('a');
+                editLink.href = `/Transaction/AddOrEdit/${tx.transactionId}`;
+                editLink.className = 'btn btn-sm btn-link text-secondary p-1';
+                editLink.title = 'Edit transaction';
+                editLink.innerHTML = '<i class="fa-solid fa-pen"></i>';
+                right.appendChild(editLink);
+
+                card.appendChild(left);
+                card.appendChild(right);
+                listEl.appendChild(card);
+            });
+        }
+    </script>
+}

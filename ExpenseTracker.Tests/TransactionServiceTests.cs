@@ -104,5 +104,41 @@ namespace ExpenseTracker.Tests
             // Assert
             result.TotalExpense.Should().Be(100.ToString("C2"));
         }
+
+        [Fact]
+        public async Task GetCategoryTransactionsAsync_ShouldReturnFilteredTransactionsAndEnforceIsolation()
+        {
+            // Arrange
+            var dbContext = GetDatabaseContext();
+            var service = new TransactionService(dbContext);
+            var userA = Guid.NewGuid();
+            var userB = Guid.NewGuid();
+
+            var eatingOutA = new Category { CategoryId = 1, Title = "Eating Out", Icon = "🍔", Type = TransactionType.Expense, UserId = userA };
+            var privateCatB = new Category { CategoryId = 2, Title = "Secret", Type = TransactionType.Expense, UserId = userB };
+            dbContext.Categories.AddRange(eatingOutA, privateCatB);
+
+            dbContext.Transactions.AddRange(
+                new Transaction { TransactionId = 1, Name = "Gelo Cafe", Amount = 18.01f, CategoryId = 1, Date = new DateTime(2026, 11, 20), UserId = userA },
+                new Transaction { TransactionId = 2, Name = "Dominos", Amount = 12.50f, CategoryId = 1, Date = new DateTime(2026, 11, 21), UserId = userA },
+                new Transaction { TransactionId = 3, Name = "Oct Lunch", Amount = 15.00f, CategoryId = 1, Date = new DateTime(2026, 10, 15), UserId = userA }
+            );
+            await dbContext.SaveChangesAsync();
+
+            var novStart = new DateTime(2026, 11, 1);
+            var novEnd = new DateTime(2026, 11, 30);
+
+            // Act
+            var validResult = await service.GetCategoryTransactionsAsync(userA, isAdmin: false, categoryId: 1, novStart, novEnd);
+            var unauthorizedResult = await service.GetCategoryTransactionsAsync(userA, isAdmin: false, categoryId: 2, novStart, novEnd);
+
+            // Assert
+            validResult.Should().NotBeNull();
+            validResult!.TransactionCount.Should().Be(2);
+            validResult.FormattedTotal.Should().Be(30.51f.ToString("C2"));
+            validResult.Transactions.Select(t => t.Name).Should().ContainInOrder("Dominos", "Gelo Cafe");
+
+            unauthorizedResult.Should().BeNull();
+        }
     }
 }

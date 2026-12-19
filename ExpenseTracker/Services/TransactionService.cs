@@ -59,6 +59,7 @@ namespace ExpenseTracker.Services
 
                     budgetProgress.Add(new CategoryProgressViewModel
                     {
+                        CategoryId = budget.CategoryId,
                         CategoryTitle = budget.Category?.Title ?? "Unknown",
                         CategoryIcon = budget.Category?.Icon ?? "",
                         AllocatedAmount = allocated,
@@ -76,6 +77,7 @@ namespace ExpenseTracker.Services
                 .GroupBy(j => j.Category!.CategoryId)
                 .Select(k => new
                 {
+                    categoryId = k.Key,
                     categoryTitleWithIcon = k.First().Category?.TitleWithIcon ?? "Unknown",
                     amount = Math.Round(k.Sum(j => j.Amount), 2),
                     formattedAmount = k.Sum(j => j.Amount).ToString("C2")
@@ -89,6 +91,7 @@ namespace ExpenseTracker.Services
                 .GroupBy(j => j.Category!.CategoryId)
                 .Select(k => new
                 {
+                    categoryId = k.Key,
                     categoryTitleWithIcon = k.First().Category?.TitleWithIcon ?? "Unknown",
                     amount = k.Sum(j => j.Amount),
                     formattedAmount = k.Sum(j => j.Amount).ToString("C2"),
@@ -107,6 +110,49 @@ namespace ExpenseTracker.Services
                 HasBudget = hasBudget,
                 ProjectedIncome = projectedIncome.ToString("C2"),
                 BudgetProgress = budgetProgress.OrderByDescending(p => p.ProgressPercentage).ToList()
+            };
+        }
+
+        public async Task<CategoryTransactionsViewModel?> GetCategoryTransactionsAsync(
+            Guid userId,
+            bool isAdmin,
+            int categoryId,
+            DateTime startDate,
+            DateTime endDate)
+        {
+            var category = await _context.Categories
+                .FirstOrDefaultAsync(c => c.CategoryId == categoryId && (c.UserId == userId || (isAdmin && c.UserId == Guid.Empty)));
+
+            if (category == null)
+            {
+                return null;
+            }
+
+            var transactions = await _context.Transactions
+                .Where(t => t.UserId == userId && t.CategoryId == categoryId && t.Date >= startDate && t.Date <= endDate)
+                .OrderByDescending(t => t.Date)
+                .ThenByDescending(t => t.TransactionId)
+                .ToListAsync();
+
+            var total = transactions.Sum(t => t.Amount);
+
+            return new CategoryTransactionsViewModel
+            {
+                CategoryId = category.CategoryId,
+                CategoryTitleWithIcon = (category.TitleWithIcon ?? category.Title).Trim(),
+                MonthLabel = startDate.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+                FormattedTotal = total.ToString("C2"),
+                TransactionCount = transactions.Count,
+                Transactions = transactions.Select(t => new CategoryTransactionItemViewModel
+                {
+                    TransactionId = t.TransactionId,
+                    Name = t.Name,
+                    Note = t.Note,
+                    Amount = t.Amount,
+                    FormattedAmount = t.Amount.ToString("C2"),
+                    Date = t.Date,
+                    FormattedDate = t.Date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
+                }).ToList()
             };
         }
     }
