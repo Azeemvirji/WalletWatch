@@ -13,13 +13,24 @@
         <div class="flex-grow-1">
             <h3 class="fw-bold">@ViewData["Title"]</h3>
         </div>
-        <div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-info" asp-action="Import">
+                <i class="fa-solid fa-file-csv me-1"></i> Import CSV
+            </a>
             <a class="btn btn-success" href="/Transaction/AddOrEdit">
                 + New Transaction
             </a>
         </div>
     </div>
 </div>
+
+@if (TempData["SuccessMessage"] != null)
+{
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="fa-solid fa-circle-check me-2"></i>@TempData["SuccessMessage"]
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
 
 <div class="row mb-3">
     <form asp-action="Index">

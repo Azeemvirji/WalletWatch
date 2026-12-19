@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using ExpenseTracker.Models;
+using ExpenseTracker.Services;
 using ExpenseTracker.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -16,11 +17,16 @@ namespace ExpenseTracker.Controllers
     public class TransactionController : BaseController
     {
         private readonly ApplicationDbContext _context;
+        private readonly ITransactionImportService _importService;
 
-        public TransactionController(ApplicationDbContext context, UserManager<ApplicationUser> userManager)
+        public TransactionController(
+            ApplicationDbContext context,
+            ITransactionImportService importService,
+            UserManager<ApplicationUser> userManager)
             : base(userManager)
         {
             _context = context;
+            _importService = importService;
         }
 
         // GET: Transaction
@@ -184,6 +190,92 @@ namespace ExpenseTracker.Controllers
 
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
+        }
+
+        // GET: Transaction/Import
+        public IActionResult Import()
+        {
+            return View(new ImportTransactionsViewModel());
+        }
+
+        // POST: Transaction/PreviewImport
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> PreviewImport(IFormFile? csvFile, bool flipSigns = false)
+        {
+            if (csvFile == null || csvFile.Length == 0)
+            {
+                ModelState.AddModelError(string.Empty, "Please select a CSV file to upload.");
+                return View("Import", new ImportTransactionsViewModel { FlipSigns = flipSigns });
+            }
+
+            const long maxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
+            if (csvFile.Length > maxFileSizeBytes)
+            {
+                ModelState.AddModelError(string.Empty, "The uploaded file is too large (maximum size is 5 MB).");
+                return View("Import", new ImportTransactionsViewModel { FlipSigns = flipSigns });
+            }
+
+            var extension = Path.GetExtension(csvFile.FileName);
+            if (!string.Equals(extension, ".csv", StringComparison.OrdinalIgnoreCase))
+            {
+                ModelState.AddModelError(string.Empty, "Only .csv files are supported.");
+                return View("Import", new ImportTransactionsViewModel { FlipSigns = flipSigns });
+            }
+
+            var userId = GetCurrentUserId();
+            var isAdmin = await UserIsAdmin();
+
+            using var stream = csvFile.OpenReadStream();
+            var viewModel = await _importService.ParseAndPreviewAsync(
+                stream,
+                Path.GetFileName(csvFile.FileName),
+                userId,
+                isAdmin,
+                flipSigns);
+
+            return View("Import", viewModel);
+        }
+
+        // POST: Transaction/ConfirmImport
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [RequestFormLimits(ValueCountLimit = 10000)]
+        public async Task<IActionResult> ConfirmImport(ImportTransactionsViewModel model)
+        {
+            var userId = GetCurrentUserId();
+            var isAdmin = await UserIsAdmin();
+
+            model.Rows ??= new List<ImportTransactionRowViewModel>();
+            var selectedRows = model.Rows.Where(r => r.Selected).ToList();
+
+            if (!selectedRows.Any())
+            {
+                ModelState.AddModelError(string.Empty, "Please select at least one transaction to import.");
+                model.AvailableCategories = await GetAccessibleCategoriesForImportAsync(userId, isAdmin);
+                return View("Import", model);
+            }
+
+            if (selectedRows.Any(r => r.CategoryId <= 0 || string.IsNullOrWhiteSpace(r.Name)))
+            {
+                ModelState.AddModelError(string.Empty, "Please choose a category and enter a name for every selected row before importing.");
+                model.AvailableCategories = await GetAccessibleCategoriesForImportAsync(userId, isAdmin);
+                return View("Import", model);
+            }
+
+            var importedCount = await _importService.ImportTransactionsAsync(model.Rows, userId, isAdmin);
+            TempData["SuccessMessage"] = $"Successfully imported {importedCount} transaction{(importedCount == 1 ? "" : "s")}.";
+
+            return RedirectToAction(nameof(Index));
+        }
+
+        private async Task<List<Category>> GetAccessibleCategoriesForImportAsync(Guid userId, bool isAdmin)
+        {
+            return await _context.Categories
+                .Where(c => c.UserId == userId || (isAdmin && c.UserId == Guid.Empty))
+                .OrderBy(c => c.Type)
+                .ThenBy(c => c.Title)
+                .ToListAsync();
         }
 
         private bool TransactionExists(int id)

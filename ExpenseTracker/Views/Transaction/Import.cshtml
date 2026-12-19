@@ -1,0 +1,495 @@
+@model ExpenseTracker.ViewModels.ImportTransactionsViewModel
+@using ExpenseTracker.Models
+@using ExpenseTracker.ViewModels
+
+@{
+    ViewData["Title"] = "Import Transactions (CSV)";
+    var expenseCategories = Model.AvailableCategories.Where(c => c.Type == TransactionType.Expense).ToList();
+    var incomeCategories = Model.AvailableCategories.Where(c => c.Type == TransactionType.Income).ToList();
+}
+
+<div class="row mb-3">
+    <div class="col-md-8 d-flex align-items-center">
+        <h3 class="fw-bold m-0 me-3">@ViewData["Title"]</h3>
+    </div>
+    <div class="col-md-4 text-end">
+        <a asp-action="Index" class="btn btn-outline-secondary">
+            <i class="fa-solid fa-arrow-left me-2"></i>Back to Transactions
+        </a>
+    </div>
+</div>
+
+@if (!ViewData.ModelState.IsValid)
+{
+    <div class="alert alert-danger" role="alert">
+        <div asp-validation-summary="All" class="m-0"></div>
+    </div>
+}
+
+@if (Model.ParseWarnings.Any())
+{
+    <div class="alert alert-warning" role="alert">
+        <strong><i class="fa-solid fa-triangle-exclamation me-2"></i>Parse Warnings:</strong>
+        <ul class="mb-0 mt-1">
+            @foreach (var warning in Model.ParseWarnings)
+            {
+                <li>@warning</li>
+            }
+        </ul>
+    </div>
+}
+
+@* Step 1: CSV Upload Card *@
+<div class="row mb-4">
+    <div class="col-md-12">
+        <div class="widget p-4">
+            <h5 class="fw-bold mb-2">
+                <i class="fa-solid fa-file-csv me-2 text-info"></i>1. Upload Credit Card CSV
+            </h5>
+            <p class="text-muted small mb-3">
+                Nothing is saved when you upload — you will review, categorize, and confirm every row below before importing.
+            </p>
+            <form asp-action="PreviewImport" method="post" enctype="multipart/form-data">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-6">
+                        <input type="file" name="csvFile" accept=".csv,text/csv" class="form-control import-input" required />
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="flipSigns" name="flipSigns" value="true" @(Model.FlipSigns ? "checked" : "") />
+                            <label class="form-check-label small" for="flipSigns" title="Check this only if your bank exports purchases as negative numbers">
+                                Flip +/- signs
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col-md-3 text-md-end">
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fa-solid fa-magnifying-glass me-2"></i>Preview CSV
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@* Step 2: Preview & Confirm Table *@
+@if (Model.Rows.Any())
+{
+    @* Summary Cards *@
+    <div class="row mb-4 g-3">
+        <div class="col-6 col-md-3">
+            <div class="widget p-3 text-center">
+                <div class="text-muted small">Parsed Rows</div>
+                <div class="fs-4 fw-bold">@Model.TotalCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="widget p-3 text-center">
+                <div class="text-muted small">Selected to Import</div>
+                <div class="fs-4 fw-bold text-success">
+                    <span id="summarySelectedCount">@Model.SelectedCount</span>
+                    <span class="fs-6 fw-normal text-light ms-1" id="summarySelectedTotal"></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="widget p-3 text-center">
+                <div class="text-muted small">Auto-Categorized</div>
+                <div class="fs-4 fw-bold text-info">@Model.AutoCategorizedCount</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="widget p-3 text-center">
+                <div class="text-muted small">Flagged Duplicates</div>
+                <div class="fs-4 fw-bold @(Model.DuplicateCount > 0 ? "text-warning" : "text-muted")">@Model.DuplicateCount</div>
+            </div>
+        </div>
+    </div>
+
+    <form asp-action="ConfirmImport" method="post" id="confirmImportForm">
+        <input type="hidden" asp-for="FileName" />
+        <input type="hidden" asp-for="FlipSigns" />
+
+        <div class="widget p-4 mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div>
+                    <h5 class="fw-bold m-0">
+                        <i class="fa-solid fa-list-check me-2 text-success"></i>2. Review &amp; Categorize
+                        @if (!string.IsNullOrWhiteSpace(Model.FileName))
+                        {
+                            <span class="text-muted fs-6 fw-normal ms-2">(@Model.FileName)</span>
+                        }
+                    </h5>
+                    <small class="text-muted">
+                        Duplicates, credit card payments, and pending charges are automatically unchecked.
+                    </small>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-light" onclick="setSelectionMode('clean')">
+                        Select Clean Only
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setSelectionMode('all')">
+                        Select All
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setSelectionMode('none')">
+                        Deselect All
+                    </button>
+                    <button type="submit" class="btn btn-success" id="importSubmitBtn">
+                        <i class="fa-solid fa-cloud-arrow-up me-2"></i>Import Selected (<span id="btnSelectedCount">@Model.SelectedCount</span>)
+                    </button>
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Filter rows">
+                    <button type="button" class="btn btn-outline-light filter-pill active" data-filter="all" onclick="setRowFilter('all', this)">
+                        All (<span id="filterCountAll">@Model.TotalCount</span>)
+                    </button>
+                    <button type="button" class="btn btn-outline-warning filter-pill" data-filter="uncategorized" onclick="setRowFilter('uncategorized', this)">
+                        Needs Category (<span id="filterCountUncategorized">0</span>)
+                    </button>
+                    <button type="button" class="btn btn-outline-danger filter-pill" data-filter="duplicates" onclick="setRowFilter('duplicates', this)">
+                        Duplicates (<span id="filterCountDuplicates">@Model.DuplicateCount</span>)
+                    </button>
+                    <button type="button" class="btn btn-outline-success filter-pill" data-filter="selected" onclick="setRowFilter('selected', this)">
+                        Selected (<span id="filterCountSelected">@Model.SelectedCount</span>)
+                    </button>
+                </div>
+                <span class="text-info small" id="autoFillNotice"></span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-dark table-hover align-middle import-table mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 45px;" class="text-center">Import</th>
+                            <th style="width: 145px;">Date</th>
+                            <th style="min-width: 220px;">Merchant / Name</th>
+                            <th style="min-width: 210px;">Category</th>
+                            <th style="width: 120px;">Amount</th>
+                            <th style="min-width: 190px;">Note</th>
+                            <th style="min-width: 190px;">Flags</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < Model.Rows.Count; i++)
+                        {
+                            var row = Model.Rows[i];
+                            var isClean = !row.IsPayment && !row.IsPending && row.DuplicateStatus == DuplicateStatus.None;
+                            var rowClass = row.Selected ? "" : "import-row-skipped";
+                            var merchantKey = System.Text.RegularExpressions.Regex.Replace(
+                                System.Text.RegularExpressions.Regex.Replace((row.Name ?? "").Trim(), @"^refund:\s*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).ToLowerInvariant(),
+                                @"[^a-z0-9]", "");
+
+                            <tr class="import-row @rowClass"
+                                data-clean="@(isClean ? "true" : "false")"
+                                data-duplicate="@(row.DuplicateStatus != DuplicateStatus.None ? "true" : "false")"
+                                data-merchant="@merchantKey">
+                                <td class="text-center">
+                                    <input asp-for="Rows[i].Selected" class="form-check-input row-select-cb" onchange="updateRowVisualState(this)" />
+                                    <input type="hidden" asp-for="Rows[i].RowNumber" />
+                                    <input type="hidden" asp-for="Rows[i].CsvType" />
+                                    <input type="hidden" asp-for="Rows[i].CsvStatus" />
+                                    <input type="hidden" asp-for="Rows[i].IsPayment" />
+                                    <input type="hidden" asp-for="Rows[i].IsPending" />
+                                    <input type="hidden" asp-for="Rows[i].DuplicateStatus" />
+                                    <input type="hidden" asp-for="Rows[i].DuplicateReason" />
+                                    <input type="hidden" asp-for="Rows[i].SuggestedCategoryReason" />
+                                </td>
+                                <td>
+                                    <input type="date" asp-for="Rows[i].Date" asp-format="{0:yyyy-MM-dd}" class="form-control form-control-sm import-input" />
+                                </td>
+                                <td>
+                                    <input type="text" asp-for="Rows[i].Name" class="form-control form-control-sm import-input" />
+                                </td>
+                                <td>
+                                    <select asp-for="Rows[i].CategoryId" class="form-select form-select-sm import-input row-category-select" onchange="onCategoryChanged(this)">
+                                        <option value="0">-- Select Category --</option>
+                                        @if (expenseCategories.Any())
+                                        {
+                                            <optgroup label="Expense">
+                                                @foreach (var cat in expenseCategories)
+                                                {
+                                                    <option value="@cat.CategoryId">@cat.TitleWithIcon</option>
+                                                }
+                                            </optgroup>
+                                        }
+                                        @if (incomeCategories.Any())
+                                        {
+                                            <optgroup label="Income">
+                                                @foreach (var cat in incomeCategories)
+                                                {
+                                                    <option value="@cat.CategoryId">@cat.TitleWithIcon</option>
+                                                }
+                                            </optgroup>
+                                        }
+                                    </select>
+                                    @if (!string.IsNullOrWhiteSpace(row.SuggestedCategoryReason))
+                                    {
+                                        <div class="text-info small mt-1" style="font-size: 0.72rem;">
+                                            <i class="fa-solid fa-wand-magic-sparkles me-1"></i>@row.SuggestedCategoryReason
+                                        </div>
+                                    }
+                                </td>
+                                <td>
+                                    <input type="number" step="0.01" asp-for="Rows[i].Amount" class="form-control form-control-sm import-input row-amount-input text-end @(row.Amount < 0 ? "text-success" : "")" oninput="updateCountsAndHighlights()" />
+                                </td>
+                                <td>
+                                    <input type="text" asp-for="Rows[i].Note" maxlength="75" class="form-control form-control-sm import-input" placeholder="Optional note" />
+                                </td>
+                                <td>
+                                    <div class="d-flex flex-column gap-1">
+                                        @if (row.DuplicateStatus == DuplicateStatus.ExactDuplicate)
+                                        {
+                                            <span class="badge bg-danger text-wrap text-start" title="@row.DuplicateReason">
+                                                <i class="fa-solid fa-clone me-1"></i>Exact Duplicate
+                                            </span>
+                                            <small class="text-danger" style="font-size: 0.72rem;">@row.DuplicateReason</small>
+                                        }
+                                        else if (row.DuplicateStatus == DuplicateStatus.PossibleDuplicate)
+                                        {
+                                            <span class="badge bg-warning text-dark text-wrap text-start" title="@row.DuplicateReason">
+                                                <i class="fa-solid fa-triangle-exclamation me-1"></i>Possible Duplicate
+                                            </span>
+                                            <small class="text-warning" style="font-size: 0.72rem;">@row.DuplicateReason</small>
+                                        }
+
+                                        @if (row.IsPayment)
+                                        {
+                                            <span class="badge bg-secondary">
+                                                <i class="fa-solid fa-credit-card me-1"></i>Card Payment
+                                            </span>
+                                        }
+                                        @if (row.IsPending)
+                                        {
+                                            <span class="badge bg-info text-dark">
+                                                <i class="fa-solid fa-clock me-1"></i>Pending
+                                            </span>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(row.CsvType) && row.CsvType.Contains("refund", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            <span class="badge bg-success">
+                                                <i class="fa-solid fa-rotate-left me-1"></i>Refund
+                                            </span>
+                                        }
+                                        @if (isClean && !(row.CsvType?.Contains("refund", StringComparison.OrdinalIgnoreCase) ?? false))
+                                        {
+                                            <span class="text-muted small">Ready</span>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top border-secondary">
+                <span class="text-muted small" id="missingCategoryHint"></span>
+                <button type="submit" class="btn btn-success btn-lg" id="importSubmitBtnBottom">
+                    <i class="fa-solid fa-cloud-arrow-up me-2"></i>Import Selected (<span id="btnSelectedCountBottom">@Model.SelectedCount</span>)
+                </button>
+            </div>
+        </div>
+    </form>
+}
+
+@section Scripts {
+    <script>
+        let activeFilter = 'all';
+
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
+        }
+
+        function updateRowVisualState(checkbox) {
+            const tr = checkbox.closest('tr');
+            if (checkbox.checked) {
+                tr.classList.remove('import-row-skipped');
+            } else {
+                tr.classList.add('import-row-skipped');
+            }
+            updateCountsAndHighlights();
+            applyActiveFilter();
+        }
+
+        function setSelectionMode(mode) {
+            document.querySelectorAll('.import-row').forEach(row => {
+                const cb = row.querySelector('.row-select-cb');
+                if (!cb) return;
+                if (mode === 'all') {
+                    cb.checked = true;
+                } else if (mode === 'none') {
+                    cb.checked = false;
+                } else if (mode === 'clean') {
+                    cb.checked = row.dataset.clean === 'true';
+                }
+                if (cb.checked) {
+                    row.classList.remove('import-row-skipped');
+                } else {
+                    row.classList.add('import-row-skipped');
+                }
+            });
+            updateCountsAndHighlights();
+            applyActiveFilter();
+        }
+
+        function onCategoryChanged(selectEl) {
+            const chosenValue = selectEl.value;
+            const currentRow = selectEl.closest('tr');
+            const merchantKey = currentRow ? currentRow.dataset.merchant : '';
+            const noticeEl = document.getElementById('autoFillNotice');
+
+            if (chosenValue && chosenValue !== '0' && merchantKey) {
+                let filledCount = 0;
+                const merchantDisplay = currentRow.querySelector('input[name$=".Name"]')?.value || 'matching';
+
+                document.querySelectorAll('.import-row').forEach(row => {
+                    if (row === currentRow) return;
+                    if (row.dataset.merchant !== merchantKey) return;
+
+                    const otherSelect = row.querySelector('.row-category-select');
+                    if (otherSelect && (!otherSelect.value || otherSelect.value === '0')) {
+                        otherSelect.value = chosenValue;
+                        filledCount++;
+                    }
+                });
+
+                if (noticeEl) {
+                    if (filledCount > 0) {
+                        noticeEl.textContent = `Auto-filled ${filledCount} other "${merchantDisplay}" row(s)`;
+                    } else {
+                        noticeEl.textContent = '';
+                    }
+                }
+            }
+
+            updateCountsAndHighlights();
+            applyActiveFilter();
+        }
+
+        function setRowFilter(filter, btn) {
+            activeFilter = filter;
+            document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            applyActiveFilter();
+        }
+
+        function applyActiveFilter() {
+            document.querySelectorAll('.import-row').forEach(row => {
+                const cb = row.querySelector('.row-select-cb');
+                const select = row.querySelector('.row-category-select');
+                const isSelected = cb ? cb.checked : false;
+                const needsCategory = isSelected && (!select || !select.value || select.value === '0');
+                const isDuplicate = row.dataset.duplicate === 'true';
+
+                let visible = true;
+                if (activeFilter === 'uncategorized') {
+                    visible = needsCategory;
+                } else if (activeFilter === 'duplicates') {
+                    visible = isDuplicate;
+                } else if (activeFilter === 'selected') {
+                    visible = isSelected;
+                }
+
+                row.classList.toggle('d-none', !visible);
+            });
+        }
+
+        function updateCountsAndHighlights() {
+            let selectedCount = 0;
+            let selectedTotal = 0;
+            let missingCatCount = 0;
+
+            document.querySelectorAll('.import-row').forEach(row => {
+                const cb = row.querySelector('.row-select-cb');
+                const select = row.querySelector('.row-category-select');
+                const amountInput = row.querySelector('.row-amount-input');
+                if (!cb || !select) return;
+
+                if (cb.checked) {
+                    selectedCount++;
+                    const amt = amountInput ? parseFloat(amountInput.value) : 0;
+                    if (!isNaN(amt)) {
+                        selectedTotal += amt;
+                    }
+                    if (!select.value || select.value === '0') {
+                        missingCatCount++;
+                        select.classList.add('border-warning');
+                    } else {
+                        select.classList.remove('border-warning');
+                    }
+                } else {
+                    select.classList.remove('border-warning');
+                }
+            });
+
+            const summaryEl = document.getElementById('summarySelectedCount');
+            const summaryTotalEl = document.getElementById('summarySelectedTotal');
+            const btnCountTop = document.getElementById('btnSelectedCount');
+            const btnCountBottom = document.getElementById('btnSelectedCountBottom');
+            const filterUncatEl = document.getElementById('filterCountUncategorized');
+            const filterSelectedEl = document.getElementById('filterCountSelected');
+            const hintEl = document.getElementById('missingCategoryHint');
+
+            if (summaryEl) summaryEl.textContent = selectedCount;
+            if (summaryTotalEl) summaryTotalEl.textContent = `• ${formatCurrency(selectedTotal)}`;
+            if (btnCountTop) btnCountTop.textContent = selectedCount;
+            if (btnCountBottom) btnCountBottom.textContent = selectedCount;
+            if (filterUncatEl) filterUncatEl.textContent = missingCatCount;
+            if (filterSelectedEl) filterSelectedEl.textContent = selectedCount;
+
+            if (hintEl) {
+                if (missingCatCount > 0) {
+                    hintEl.innerHTML = `<i class="fa-solid fa-circle-exclamation text-warning me-1"></i>${missingCatCount} selected row(s) still need a category.`;
+                } else if (selectedCount > 0) {
+                    hintEl.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i>All ${selectedCount} selected row(s) (${formatCurrency(selectedTotal)}) are ready to import.`;
+                } else {
+                    hintEl.textContent = 'No rows selected.';
+                }
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            updateCountsAndHighlights();
+            applyActiveFilter();
+        });
+    </script>
+}
+
+<style>
+    .widget {
+        background-color: #1a222b;
+        border-radius: 1rem;
+    }
+
+    .import-input {
+        background-color: #222b33 !important;
+        color: #fff !important;
+        border: 1px solid #35414f;
+    }
+
+    .import-input:focus {
+        background-color: #222b33 !important;
+        color: #fff !important;
+        border-color: #0d6efd;
+        box-shadow: none;
+    }
+
+    .import-table {
+        --bs-table-bg: transparent;
+        --bs-table-hover-bg: #222b33;
+    }
+
+    .import-table thead th {
+        background-color: #222b33;
+        border-bottom: 1px solid #35414f;
+        font-size: 0.85rem;
+        color: #adb5bd;
+    }
+
+    .import-row-skipped {
+        opacity: 0.48;
+    }
+</style>

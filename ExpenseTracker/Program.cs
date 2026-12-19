@@ -12,6 +12,7 @@ builder.Services.AddControllersWithViews()
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddScoped<ExpenseTracker.Services.ITransactionService, ExpenseTracker.Services.TransactionService>();
+builder.Services.AddScoped<ExpenseTracker.Services.ITransactionImportService, ExpenseTracker.Services.TransactionImportService>();
 
 builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("DevConnection")));
 
