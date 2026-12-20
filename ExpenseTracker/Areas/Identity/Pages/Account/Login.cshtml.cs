@@ -82,7 +82,7 @@ namespace ExpenseTracker.Areas.Identity.Pages.Account
             ///     directly from your code. This API may change or be removed in future releases.
             /// </summary>
             [Display(Name = "Remember me?")]
-            public bool RememberMe { get; set; }
+            public bool RememberMe { get; set; } = true;
         }
 
         public async Task OnGetAsync(string returnUrl = null)
@@ -98,6 +98,8 @@ namespace ExpenseTracker.Areas.Identity.Pages.Account
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
 
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+
+            Input ??= new InputModel { RememberMe = true };
 
             ReturnUrl = returnUrl;
         }
